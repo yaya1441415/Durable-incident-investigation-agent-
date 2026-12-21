@@ -17,9 +17,7 @@ async def create_run(req: CreateRunRequest, conn: AsyncConnection = Depends(get_
     task = req.task
     context = {"source_id": req.source_id}
     try:
-        run_id = await insert_run(conn, task, system_prompt, context)
-    
-    
+        run_id = await insert_run(conn, task, system_prompt, context)    
         return {"id": run_id}
     except Exception as exc:
         logger.error("Failed to create run for task '%s': %s", req.task, exc)
