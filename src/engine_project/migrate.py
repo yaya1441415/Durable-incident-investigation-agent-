@@ -1,8 +1,6 @@
 import psycopg # talking to postgeress from python
 from pathlib import Path
-from engine_project.config import settings
 
-url = settings.database_url
 
 
 def migrate(url):
@@ -30,4 +28,5 @@ def migrate(url):
 
 
 if __name__ == "__main__":
+    from engine_project.config import settings
     migrate(settings.database_url)

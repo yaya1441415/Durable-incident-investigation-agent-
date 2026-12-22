@@ -1,0 +1,151 @@
+from psycopg_pool import AsyncConnectionPool
+from engine_project.agent.telemetry import PostgresTelemetrySource
+from datetime import datetime, timezone
+import asyncio
+
+
+def test_list_metrics(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            source = PostgresTelemetrySource(pool)
+            result = await source.list_metrics("kinesis-poison-record")
+
+        assert len(result) == 1
+        assert result[0].name == "IteratorAge"
+        assert result[0].dimensions == ["shardId-000", "shardId-001", "shardId-002"]
+
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+        
+def test_get_metric(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            start = datetime(2026, 3, 10, 13, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 10, 14, 0, tzinfo=timezone.utc)
+            source = PostgresTelemetrySource(pool)
+            points = await source.get_metric(
+                "kinesis-poison-record",
+                "IteratorAge",
+                start,
+                end
+            )
+            assert len(points) == 61
+            for p in points:
+                assert p.dimension is None
+                assert 150 < p.value and 250 > p.value
+
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+# Can the test see the stuck shard. 
+def test_get_metric_split_maximum(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            start = datetime(2026, 3, 10, 15, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 10, 15, 10, tzinfo=timezone.utc)
+            source = PostgresTelemetrySource(pool)
+            points = await source.get_metric(
+                        "kinesis-poison-record",
+                        "IteratorAge",
+                        start,
+                        end, 
+                        statistic="MAXIMUM",
+                        split_by_dimension=True,
+                    )
+
+            assert len(points) == 33 # 11 minutes*3 
+            for p in points:
+                if p.dimension == "shardId-002":
+                    assert p.value > 1_000_000
+                else:
+                    assert p.value < 300
+        
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+def test_get_metric_average_hides_stuck_shard(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            start = datetime(2026, 3, 10, 15, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 10, 15, 10, tzinfo=timezone.utc)
+            source = PostgresTelemetrySource(pool)
+
+            avg_points = await source.get_metric(
+                "kinesis-poison-record", "IteratorAge", start, end
+            )
+
+            split_points = await source.get_metric(
+                "kinesis-poison-record", "IteratorAge", start, end,
+                statistic="MAXIMUM",
+                split_by_dimension=True,
+            )
+
+            shard2_points = [p for p in split_points if p.dimension == "shardId-002"]
+
+            assert len(avg_points) == 11
+            assert len(shard2_points) == 11
+            for avg_p, max_p in zip(avg_points, shard2_points):
+                assert avg_p.ts == max_p.ts
+                assert avg_p.value < max_p.value / 2
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+def test_query_logs(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            start = datetime(2026, 3, 10, 14, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 10, 16, 0, tzinfo=timezone.utc)
+            source = PostgresTelemetrySource(pool)
+
+            lines = await source.query_logs(
+                        "kinesis-poison-record",
+                        start,
+                        end,
+                        filter="parse"
+                    )
+        assert len(lines) > 0
+        for line in lines:
+            assert line.level == "ERROR"
+            assert line.fields["shardId"] == "shardId-002"
+        seqs = {line.fields["sequenceNumber"] for line in lines}
+        assert len(seqs) == 1
+    
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+
+def test_query_logs_limit_and_window(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            start = datetime(2026, 3, 10, 14, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 10, 16, 0, tzinfo=timezone.utc)
+            source = PostgresTelemetrySource(pool)
+
+            lines = await source.query_logs(
+                "kinesis-poison-record", start, end, limit=5
+            )
+
+        assert len(lines) == 5
+        for line in lines:
+            assert start <= line.ts <= end
+
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+
+def test_describe_resource(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            source = PostgresTelemetrySource(pool)
+
+            lam = await source.describe_resource(
+                "kinesis-poison-record", "orders-consumer"
+            )
+            missing = await source.describe_resource(
+                "kinesis-poison-record", "does-not-exist"
+            )
+
+        assert lam is not None
+        assert lam.kind == "lambda_function"
+        esm = lam.config["eventSourceMapping"]
+        assert esm["maximumRetryAttempts"] == -1
+        assert esm["bisectBatchOnFunctionError"] is False
+        assert esm["destinationConfig"]["onFailure"] is None
+
+        assert missing is None
+
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
