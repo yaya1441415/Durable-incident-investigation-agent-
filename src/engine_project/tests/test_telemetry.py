@@ -1,6 +1,7 @@
 from psycopg_pool import AsyncConnectionPool
 from engine_project.agent.telemetry import PostgresTelemetrySource
 from datetime import datetime, timezone
+from collections import Counter
 import asyncio
 
 HOT = "kinesis-hot-partition"
@@ -197,3 +198,54 @@ def test_hot_partition_capped_shard(db_url):
         for p in hot_points:
             assert p.value == 60_000
     asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+#the evidence for "batches silently dropped" really exists in the loop
+# and it can be told apart from ordinary retries 
+def test_silent_drop_retry_pattern(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            source = PostgresTelemetrySource(pool)
+            start = datetime(2026, 3, 12, 14, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 12, 14, 10, tzinfo=timezone.utc)
+            lines = await source.query_logs(
+                "kinesis-silent-drop", start, end, filter="timed out"
+            )
+
+        assert len(lines) == 10 * 8
+        counts = Counter(line.fields["batchFirstSequenceNumber"] for line in lines)
+        assert set(counts.values()) == {1, 3}
+
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+def test_silent_drop_metrics_look_clean(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            source = PostgresTelemetrySource(pool)
+            start = datetime(2026, 3, 12, 13, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 12, 16, 0, tzinfo=timezone.utc)
+            points = await source.get_metric(
+                "kinesis-silent-drop", "IteratorAge", start, end,
+                statistic="MAXIMUM",
+                split_by_dimension=True,
+            )
+
+        assert len(points) == 181 * 4
+        for p in points:
+            assert p.value < 300
+
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+def test_silent_drop_config(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            source = PostgresTelemetrySource(pool)
+            sink = await source.describe_resource("kinesis-silent-drop", "orders-sink")
+
+        assert sink is not None
+        esm = sink.config["eventSourceMapping"]
+        assert esm["maximumRetryAttempts"] == 2
+        assert esm["destinationConfig"]["onFailure"] is None
+        assert esm["bisectBatchOnFunctionError"] is False
+
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+

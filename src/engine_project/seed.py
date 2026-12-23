@@ -10,7 +10,6 @@ END = START + timedelta(hours=3)
 STALL = datetime(2026, 3, 10, 14, 15, tzinfo=timezone.utc)
 SHARDS = ["shardId-000", "shardId-001", "shardId-002"]
 
-
 #what was the iterator for this shard at this minute?
 def iterator_age(shard, ts, rng):
     normal = 200 + rng.uniform (-50, 50)
@@ -365,7 +364,6 @@ def seed_kinesis_silent_drop(conn, rng):
             resources,
         )
 
-
 def seed(url):
     rng = random.Random(42)
     with psycopg.connect(url) as conn:
@@ -378,6 +376,4 @@ def seed(url):
 if __name__ == "__main__":
     from engine_project.config import settings
     seed(settings.database_url)
-
-
 
