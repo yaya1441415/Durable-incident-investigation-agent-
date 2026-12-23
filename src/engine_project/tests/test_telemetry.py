@@ -3,6 +3,7 @@ from engine_project.agent.telemetry import PostgresTelemetrySource
 from datetime import datetime, timezone
 import asyncio
 
+HOT = "kinesis-hot-partition"
 
 def test_list_metrics(db_url):
     async def main():
@@ -148,4 +149,53 @@ def test_describe_resource(db_url):
 
         assert missing is None
 
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+def test_hot_partition_full_seed(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            source = PostgresTelemetrySource(pool)
+            start = datetime(2026, 3, 11, 13, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 11, 14, 0, tzinfo=timezone.utc)
+            points = await source.get_metric(
+                HOT, "IncomingRecords", start, end, split_by_dimension=True
+            )
+        assert len(points) == 61 * 8
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+def test_hot_partition_throttling_one_shard(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            source = PostgresTelemetrySource(pool)
+            start = datetime(2026, 3, 11, 14, 1, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 11, 14, 10, tzinfo=timezone.utc)
+            points = await source.get_metric(
+                HOT, "WriteProvisionedThroughputExceeded", start, end,
+                statistic="MAXIMUM",
+                split_by_dimension=True,
+            )
+
+            assert len(points) == 10 * 8
+            for p in points:
+                if p.dimension == "shardId-005":
+                    assert p.value > 0
+                else:
+                    assert p.value == 0
+
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+def test_hot_partition_capped_shard(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            source = PostgresTelemetrySource(pool)
+            start = datetime(2026, 3, 11, 14, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 11, 14, 10, tzinfo=timezone.utc)
+            points = await source.get_metric(
+                HOT, "IncomingRecords", start, end, split_by_dimension=True
+            )
+
+        hot_points = [p for p in points if p.dimension == "shardId-005"]
+        assert len(hot_points) == 11
+        for p in hot_points:
+            assert p.value == 60_000
     asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
