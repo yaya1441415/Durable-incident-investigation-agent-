@@ -247,6 +247,123 @@ def seed_kinesis_hot_partition(conn, rng):
             resources,
         )
 
+def seed_kinesis_silent_drop(conn, rng):
+    scenario = "kinesis-silent-drop"
+    start = datetime(2026, 3, 12, 13, 0, tzinfo=timezone.utc)
+    end = start + timedelta(hours=3)
+    shards = [f"shardId-{i:03d}" for i in range(4)]
+    stream = "orders-events"
+    consumer = "orders-sink"
+    warehouse = "orders-warehouse"
+
+    for table in ("metrics", "log_events", "resources"):
+        conn.execute(f"DELETE FROM {table} WHERE scenario_id = %s", (scenario,))
+    conn.execute("DELETE FROM scenarios WHERE id = %s", (scenario,))
+
+    conn.execute(
+        """
+        INSERT INTO scenarios (id, title, symptom, root_cause, window_start, window_end)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+        (
+            scenario,
+            "Silent record loss from capped retries with no failure destination",
+            "Reconciliation shows about 0.2% of this afternoon's orders never "
+            "reached the warehouse. No alarms fired.",
+            "orders-sink's event source mapping has maximumRetryAttempts=2 and no "
+            "on-failure destination. Writes to orders-warehouse time out "
+            "intermittently; batches that fail 3 attempts in a row are discarded "
+            "by Lambda with no record, about 2 batches (200 records) per minute. "
+            "IteratorAge stays healthy because discarded batches do not block the shard.",
+            start,
+            end,
+        ),
+    )
+
+    # Metrics: every dashboard looks healthy
+    metrics = []
+    ts = start
+    while ts <= end:
+        for shard in shards:
+            metrics.append((scenario, "IncomingRecords", shard, ts,
+                            30_000 + rng.uniform(-1_000, 1_000)))
+            metrics.append((scenario, "IteratorAge", shard, ts,
+                            200 + rng.uniform(-50, 50)))
+        metrics.append((scenario, "Invocations", consumer, ts,
+                         1_206 + rng.uniform(-20, 20)))
+        metrics.append((scenario, "Errors", consumer, ts, 8))
+        ts += timedelta(minutes=1)
+
+    # Logs: failures are logged, drops are not
+    error_msg = "Batch failed: write to orders-warehouse timed out after 3000ms"
+    logs = []
+    ts = start
+    while ts < end:
+        if ts.minute % 5 == 0:
+            logs.append((scenario, ts, consumer, "INFO",
+                         "Processed 100 batches", Jsonb({})))
+
+        # 2 batches per minute fail all 3 attempts, then vanish (dropped)
+        for b in range(2):
+            shard = shards[rng.randrange(len(shards))]
+            seq = str(rng.getrandbits(160))
+            for attempt in range(3):
+                logs.append((scenario, ts + timedelta(seconds=b * 20 + attempt * 5 + 5),
+                             consumer, "ERROR", error_msg,
+                             Jsonb({"shardId": shard,
+                                    "batchFirstSequenceNumber": seq,
+                                    "batchSize": 100})))
+
+        # 2 batches per minute fail once, then succeed on retry
+        for b in range(2):
+            shard = shards[rng.randrange(len(shards))]
+            seq = str(rng.getrandbits(160))
+            logs.append((scenario, ts + timedelta(seconds=45 + b * 5),
+                         consumer, "ERROR", error_msg,
+                         Jsonb({"shardId": shard,
+                                "batchFirstSequenceNumber": seq,
+                                "batchSize": 100})))
+        ts += timedelta(minutes=1)
+
+    # Resources: only the consumer's config shows the problem
+    resources = [
+        (scenario, stream, "kinesis_stream", Jsonb({
+            "shardCount": 4,
+            "streamMode": "PROVISIONED",
+            "retentionPeriodHours": 24,
+        })),
+        (scenario, consumer, "lambda_function", Jsonb({
+            "runtime": "python3.12",
+            "timeoutSeconds": 30,
+            "eventSourceMapping": {
+                "eventSourceArn": f"arn:aws:kinesis:us-east-1:123456789012:stream/{stream}",
+                "batchSize": 100,
+                "startingPosition": "LATEST",
+                "maximumRetryAttempts": 2,
+                "maximumRecordAgeInSeconds": -1,
+                "bisectBatchOnFunctionError": False,
+                "destinationConfig": {"onFailure": None},
+            },
+        })),
+        (scenario, warehouse, "dynamodb_table", Jsonb({
+            "billingMode": "PAY_PER_REQUEST",
+            "tableStatus": "ACTIVE",
+        })),
+    ]
+
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO metrics (scenario_id, name, dimension, ts, value) VALUES (%s, %s, %s, %s, %s)",
+            metrics,
+        )
+        cur.executemany(
+            "INSERT INTO log_events (scenario_id, ts, source, level, message, fields) VALUES (%s, %s, %s, %s, %s, %s)",
+            logs,
+        )
+        cur.executemany(
+            "INSERT INTO resources (scenario_id, resource_id, kind, config) VALUES (%s, %s, %s, %s)",
+            resources,
+        )
 
 
 def seed(url):
@@ -255,6 +372,7 @@ def seed(url):
         with conn.transaction():
             seed_kinesis_poison_record(conn, rng)
             seed_kinesis_hot_partition(conn, rng)
+            seed_kinesis_silent_drop(conn, rng)
     print("seeded all scenarios")
 
 if __name__ == "__main__":

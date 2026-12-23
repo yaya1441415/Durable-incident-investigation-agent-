@@ -109,7 +109,6 @@ def test_query_logs(db_url):
     
     asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
 
-
 def test_query_logs_limit_and_window(db_url):
     async def main():
         async with AsyncConnectionPool(db_url, open=False) as pool:
@@ -126,7 +125,6 @@ def test_query_logs_limit_and_window(db_url):
             assert start <= line.ts <= end
 
     asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
-
 
 def test_describe_resource(db_url):
     async def main():
