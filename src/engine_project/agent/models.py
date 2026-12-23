@@ -28,7 +28,7 @@ class StepType(str, Enum):
     FINAL = "FINAL"
 
 class StepStatus(str, Enum):
-    began = "BEGAN"
-    succeeded = "SUCCEDED"
-    failed = "FAILED"
+    STARTED = "STARTED"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
 
