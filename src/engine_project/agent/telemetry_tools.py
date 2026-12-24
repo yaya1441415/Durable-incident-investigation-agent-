@@ -133,7 +133,7 @@ class DescribeResourceTool:
     retry_safe = True
 
     def __init__(self, scenario_id, source):
-        self.source = source
+        self.source = source #telemetrySource object the tool reads from
         self.scenario_id = scenario_id
 
     async def execute(self, args: DescribeResourceArgs) -> ToolResult:

@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from engine_project.agent.models import ToolCall
 
 
-# what th etool will return.
+# what the tool will return.
 class ToolResult(BaseModel):
     ok : bool #did it work
     output : str = "" #text the LLM will see
@@ -16,9 +16,11 @@ class Tool(Protocol):
     name : str 
     parameters : Type[BaseModel]
     retry_safe: bool
-    description: str # the LLm reads it to know what th etool does
+    description: str # the LLm reads it to know what the tool does
     async def execute(self, args: BaseModel) -> ToolResult: ...
 
+
+# The registry is the bridge between the LLM's JSON and your Python code:
 class ToolRegistry:
     def __init__(self, tools: list[Tool]):
         self.tools = {tool.name: tool for tool in tools}
