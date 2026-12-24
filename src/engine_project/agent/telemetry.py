@@ -33,6 +33,7 @@ class Resource(BaseModel):
     kind: str
     config: dict
 
+#talks to the data, nvere heard of an LLM
 class TelemetrySource(Protocol):
 
     async def list_metrics(self, scenario_id: str) -> list[MetricInfo]: ...

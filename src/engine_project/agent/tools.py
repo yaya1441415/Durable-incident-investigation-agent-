@@ -19,8 +19,6 @@ class Tool(Protocol):
     description: str # the LLm reads it to know what th etool does
     async def execute(self, args: BaseModel) -> ToolResult: ...
 
-
-
 class ToolRegistry:
     def __init__(self, tools: list[Tool]):
         self.tools = {tool.name: tool for tool in tools}
