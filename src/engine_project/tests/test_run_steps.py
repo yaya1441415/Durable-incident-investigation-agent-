@@ -1,4 +1,4 @@
-import asyncio
+import asyncio, pytest
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from engine_project.runs import insert_run, insert_step, complete_step, fail_step, finish_run
@@ -66,3 +66,26 @@ def test_step_and_run_lifecycle(db_url):
     assert run["status"] == "COMPLETED"
     assert run["result"] == "shard 002 stalled"
     assert run["failure_reason"] is None
+
+
+def test_finish_run_twice_raises(db_url):
+    async def scenario():
+        async with await AsyncConnection.connect(db_url, autocommit=True) as conn:
+            run_id = await insert_run(conn, "t", "p", {"scenario_id": "kinesis-poison-record"})
+            await finish_run(conn, run_id, RunStatus.COMPLETED, result="done")
+            with pytest.raises(ValueError):
+                await finish_run(conn, run_id, RunStatus.FAILED, failure_reason= "late")
+
+    asyncio.run(scenario())
+
+
+def test_complete_failed_step_raises(db_url):
+    async def scenario():
+        async with await AsyncConnection.connect(db_url, autocommit=True) as conn:
+            run_id = await insert_run(conn, "t", "p", {"scenario_id": "kinesis-poison-record"})
+            step_id = await insert_step(conn, run_id, 1, StepType.TOOL_CALL, {})
+            await fail_step(conn, step_id, "PERMANENT", "boom")
+            with pytest.raises(ValueError):
+                await complete_step(conn, step_id, {"text": "too late"})
+
+    asyncio.run(scenario())

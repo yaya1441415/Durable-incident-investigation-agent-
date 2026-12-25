@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 from engine_project.agent.telemetry import TelemetrySource, Statistic
-from engine_project.agent.tools import ToolResult
+from engine_project.agent.tools import ToolResult, ToolRegistry
 
 
 class ListMetricsArgs(BaseModel):
@@ -36,6 +36,14 @@ class QueryLogsArgs(BaseModel):
         default=100, ge=1, le=200,
         description="Maximum number of lines to return (1-200)",
     )
+
+class SubmitDiagnosisArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    root_cause: str = Field(description="One or two sentences: what caused the incident")
+    evidence: list[str] = Field(description="The specific facts you found that prove it, "
+                                            "e.g. a metric value, a log line, a config setting")
+    affected_resource: str | None = Field(default=None,
+                                           description="ID of teh resource at fault, if any")
 
 class ListMetricsTool:
     name = "list_metrics"
@@ -148,5 +156,41 @@ class DescribeResourceTool:
                 ),
             )
         return ToolResult(ok=True, output=json.dumps(resource.model_dump(mode="json")))       
+
+class SubmitDiagnosisTool:
+    name = "submit_diagnosis"
+    description = (
+        "Submits your final diagnosis and ends the investigation. "
+        "Call it only once you have found the root cause and can back it up with "
+        "evidence you saw in the metrics, logs or resource configuration. "
+        "Do not call it to report progress or a guess: if you are unsure, keep "
+        "investigating with the other tools. "
+        "root_cause should say in one or two sentences what caused the incident, "
+        "not just the symptom (for example 'a malformed record blocks shardId-002 "
+        "on every retry', not 'records are missing'). "
+        "evidence should list the specific facts that prove it, each one something "
+        "you actually saw: a metric and when it changed, a log message, or a "
+        "configuration setting. "
+        "This must be the only tool you call in that reply."
+    )
+    parameters = SubmitDiagnosisArgs
+    retry_safe = True
+
+
+    async def execute(self, args: SubmitDiagnosisArgs) -> ToolResult:
+        # The loop catches submit_diagnosis before the registry runs it,
+        # so this only runs if something calls it directly.
+        return ToolResult(ok=True, output=json.dumps(args.model_dump()))
+
+def build_registry(scenario_id: str, source: TelemetrySource) -> ToolRegistry:
+    return ToolRegistry([
+        ListMetricsTool(scenario_id, source),
+        GetMetricTool(scenario_id, source),
+        QueryLogsTool(scenario_id, source),
+        DescribeResourceTool(scenario_id, source),
+        SubmitDiagnosisTool(),
+    ])
+
+
 
 

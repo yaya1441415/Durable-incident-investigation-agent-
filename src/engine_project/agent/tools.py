@@ -19,7 +19,6 @@ class Tool(Protocol):
     description: str # the LLm reads it to know what the tool does
     async def execute(self, args: BaseModel) -> ToolResult: ...
 
-
 # The registry is the bridge between the LLM's JSON and your Python code:
 class ToolRegistry:
     def __init__(self, tools: list[Tool]):
@@ -64,3 +63,4 @@ class ToolRegistry:
                 error_type="TRANSIENT",
                 error_message=f"{call.tool_name} failed: {exc}",
             )
+
