@@ -5,7 +5,7 @@ from psycopg import AsyncConnection
 from uuid import UUID
 from engine_project.agent.prompts import system_prompt
 from engine_project.agent.models import CreateRunRequest
-from engine.runs import insert_run, fetch_run
+from engine_project.runs import insert_run, fetch_run
 import logging
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 @router.post("", status_code=201)
 async def create_run(req: CreateRunRequest, conn: AsyncConnection = Depends(get_conn, scope="function")):
     task = req.task
-    context = {"source_id": req.source_id}
+    context = {"scenario_id": req.scenario_id}
     try:
         run_id = await insert_run(conn, task, system_prompt, context)    
         return {"id": run_id}

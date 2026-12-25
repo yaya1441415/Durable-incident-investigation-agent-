@@ -14,7 +14,7 @@ class Role(str, Enum):
 
 class CreateRunRequest(BaseModel):
     task: str 
-    source_id: str
+    scenario_id: str
 
 class Message(BaseModel):
     role: Role
@@ -26,6 +26,13 @@ class StepType(str, Enum):
     LLM_CALL = "LLM_CALL"
     TOOL_CALL = "TOOL_CALL"
     FINAL = "FINAL"
+
+class RunStatus(str, Enum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
 
 class StepStatus(str, Enum):
     STARTED = "STARTED"

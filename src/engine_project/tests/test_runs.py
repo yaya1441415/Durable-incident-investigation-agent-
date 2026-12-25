@@ -8,9 +8,9 @@ from engine_project.agent.prompts import system_prompt
 
 def test_create_then_read(client):
     task = "latency is very high."
-    src_id = "1234"
+    scenario_id = "kinesis-poison-record"
 
-    response1 = client.post('/api/runs', json = {"task":task, "source_id": src_id})
+    response1 = client.post('/api/runs', json = {"task":task, "scenario_id": scenario_id})
     
     assert response1.status_code == 201
     body1 = response1.json()
@@ -22,4 +22,4 @@ def test_create_then_read(client):
     assert body2["id"] == run_id
     assert body2["task"] == task
     assert body2["system_prompt"] == system_prompt
-    assert body2["context"] == {"source_id": src_id}
+    assert body2["context"] == {"scenario_id": scenario_id}
