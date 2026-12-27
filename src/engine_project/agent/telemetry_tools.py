@@ -73,19 +73,26 @@ class GetMetricTool:
     name = "get_metric"
     description = (
         "Returns the values of one metric over a time window, as a list of "
-        "data points (timestamp and value), one per minute. "
+        "data points (timestamp and value), one per period_minutes (default 1). "
         "Use it after list_metrics to see how a metric behaved during the incident. "
+        "Start wide: ask for the whole window with a large period_minutes, such as "
+        "15 or 60, to find when the problem began. Then zoom in on that time with "
+        "a short window and period_minutes=1 to see it in detail. "
         "By default, all dimensions (for example shards or hosts) are combined into "
-        "one value per minute. Set split_by_dimension to true to get a separate "
+        "one value per point. Set split_by_dimension to true to get a separate "
         "series for each dimension; do this when you need to know which part is "
         "affected, because combining can hide a problem in a single dimension. "
-        "statistic controls how values are combined: AVERAGE (default) smooths "
-        "values out, MAXIMUM shows the worst value and is better for spotting spikes. "
-        "start and end are ISO 8601 timestamps in UTC. Keep the window short to "
-        "limit the number of points returned."
+        "statistic controls how values are combined, across dimensions and within "
+        "each period: AVERAGE (default) smooths values out, MAXIMUM shows the worst "
+        "value and is better for spotting spikes. "
+        "start and end are ISO 8601 timestamps in UTC. "
+        "A result over 300 points is refused with an error: if that happens, use a "
+        "larger period_minutes or a shorter window."
     )
     parameters = GetMetricArgs
     retry_safe = True
+    MAX_POINTS = 300
+
 
     def __init__(self, scenario_id, source):
         self.source = source
@@ -101,6 +108,11 @@ class GetMetricTool:
             args.split_by_dimension,
             args.period_minutes,
         )
+        if len(metrics) > self.MAX_POINTS:
+            return ToolResult(
+                ok=False, 
+                error_type="PERMANENT", 
+                error_message=f"Too many points ({len(metrics)}, max {self.MAX_POINTS}). Use a larger period_minutes or a shorter window.")
         output = json.dumps([m.model_dump(mode="json") for m in metrics])
         return ToolResult(ok=True, output=output)
 

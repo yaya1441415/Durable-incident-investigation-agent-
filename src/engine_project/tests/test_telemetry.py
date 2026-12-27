@@ -88,6 +88,58 @@ def test_get_metric_average_hides_stuck_shard(db_url):
                 assert avg_p.value < max_p.value / 2
     asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
 
+def test_get_metric_period_buckets(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            start = datetime(2026, 3, 10, 13, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 10, 16, 0, tzinfo=timezone.utc)
+            source = PostgresTelemetrySource(pool)
+            points = await source.get_metric(
+                        "kinesis-poison-record",
+                        "IteratorAge",
+                        start,
+                        end, 
+                        statistic="MAXIMUM",
+                        split_by_dimension=True,
+                        period_minutes=15
+                    )
+
+            assert len(points) == 39
+        
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
+#
+def test_get_metric_period_maximum_keeps_spike(db_url):
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            start = datetime(2026, 3, 10, 13, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 10, 16, 0, tzinfo=timezone.utc)
+            source = PostgresTelemetrySource(pool)
+            points = await source.get_metric(
+                "kinesis-poison-record",
+                "IteratorAge",
+                start,
+                end,
+                statistic="MAXIMUM",
+                split_by_dimension=True,
+                period_minutes=15,
+            )
+
+            stuck = [p for p in points if p.dimension == "shardId-002"]
+            healthy = [p for p in points if p.dimension != "shardId-002"]
+
+            # the last bucket of the stuck shard keeps its huge max
+            assert stuck[-1].value > 1_000_000
+
+            #before the stall (14:15) the stuck looked normal
+            assert stuck[0].value < 300
+
+            # the other shards stay normal in every bucket
+            for p in healthy:
+                assert p.value < 300
+
+
+
 def test_query_logs(db_url):
     async def main():
         async with AsyncConnectionPool(db_url, open=False) as pool:
