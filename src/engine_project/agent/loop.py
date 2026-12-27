@@ -20,7 +20,16 @@ async def run_agent(conn, run_id, llm, registry) -> None:
             {"message_count": len(messages)}
         )
         t0 = time.perf_counter() #start timer
-        resp = await llm.complete(messages, registry.definitions())
+        try:
+            resp = await llm.complete(messages, registry.definitions())
+        except Exception as exc:
+            # The model call itself broke (network, rate limit, bad reply).
+            # Close the step and the run, so neither is left hanging.
+            error = f"{type(exc).__name__}: {exc}"
+            await fail_step(conn, step_id, "TRANSIENT", error)
+            await finish_run(conn, run["id"], RunStatus.FAILED,
+                             failure_reason=f"LLM call failed: {error}")
+            return
         latency_ms = int((time.perf_counter() - t0) * 1000)
 
         prompt_tokens=resp.prompt_tokens

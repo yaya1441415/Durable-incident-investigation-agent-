@@ -91,11 +91,67 @@ def test_happy_path(db_url):
 
     assert llm.calls == 2
  
+def run_and_read(db_url, llm, max_steps=None):
+    registry = build_registry("kinesis-poison-record", FakeSource())
+
+    async def run_test():
+        async with await AsyncConnection.connect(db_url, autocommit=True) as conn:
+            run_id = await insert_run(conn, "records missing", "prompt",
+                                                    {"scenario_id": "kinesis-poison-record"})
+            if max_steps is not None:
+                await conn.execute(
+                    "UPDATE agent_runs SET max_steps = %s WHERE id = %s",
+                    (max_steps, run_id),
+                )
+            
+            await run_agent(conn, run_id, llm , registry)
+
+            async with conn.cursor(row_factory=dict_row) as cur:
+                await cur.execute(
+                    "SELECT * FROM run_steps WHERE run_id = %s ORDER BY seq",
+                    (run_id,)
+                )
+
+                steps = await cur.fetchall()
+                await cur.execute("SELECT * FROM agent_runs WHERE id = %s", (run_id,))
+                run = await cur.fetchone()
+
+                return steps, run
+
+    return asyncio.run(run_test())
 
 
-
-
+# a model that can t submit diagnosis never finishes 
+#and it supposed to fail rather than get stuck
+def test_never_finishes(db_url):
+    llm = StubLlm([
+        LlmResponse(content=None,
+                    tool_calls=[ToolCall(provider_id="c1", tool_name="list_metrics", argument="{}")],
+                    prompt_tokens=100, completion_tokens=10),
+        LlmResponse(content=None,
+                            tool_calls=[ToolCall(provider_id="c2", tool_name="list_metrics", argument="{}")],
+                            prompt_tokens=100, completion_tokens=10),
+        LlmResponse(content=None,
+                            tool_calls=[ToolCall(provider_id="c3", tool_name="list_metrics", argument="{}")],
+                            prompt_tokens=100, completion_tokens=10),
+    ])
+    steps, run = run_and_read(db_url, llm, max_steps=3)
     
+    assert len(steps) == 6
+    assert [s["step_type"] for s in steps] == ["LLM_CALL", "TOOL_CALL"] * 3
+    assert [s["seq"] for s in steps] == list(range(1, 7))
+    assert run["status"] == "FAILED"
+    assert run["failure_reason"] == "max_steps reached"
+    assert run["result"] is None
+    assert llm.calls == 3
+
+
+
+
+
+
+
+
 
 
 
