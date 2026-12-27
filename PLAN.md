@@ -22,11 +22,12 @@ incident with a real model and reports the root cause.
 - [x] `submit_diagnosis` tool and `build_registry`
 
 ### To do
-- [ ] **Agent loop** (`agent/loop.py`, `run_agent`)
-  - [ ] Model call, then tool calls, then `TOOL` messages, until `submit_diagnosis` or `max_steps`
-  - [ ] Save a step for every model call and tool call; commit after each step
-  - [ ] If the model replies with text only, tell it to call `submit_diagnosis` and continue
-  - [ ] Tests with `StubLlm`: happy path, tool error, `max_steps` reached, text-only reply
+- [x] **Agent loop** (`agent/loop.py`, `run_agent`)
+  - [x] Model call, then tool calls, then `TOOL` messages, until `submit_diagnosis` or `max_steps`
+  - [x] Save a step for every model call and tool call (commit per step: the worker must use `autocommit=True`)
+  - [x] If the model replies with text only, tell it to call `submit_diagnosis` and continue
+  - [x] If the model call raises, fail the step and the run
+  - [x] Tests: happy path, bad calls, `max_steps` reached, text-only reply, model error
 - [ ] **Size limit for `get_metric`**: cap the points or add `period_minutes`
 - [ ] **Real model adapter**: same `complete(messages, tools)` as `StubLlm`; API key in `config.py`
 - [ ] **Worker** (simple version): claim a `PENDING` run (`FOR UPDATE SKIP LOCKED`),

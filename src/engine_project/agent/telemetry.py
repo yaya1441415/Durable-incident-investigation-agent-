@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel
-#t
+
 
 Statistic = Literal["AVERAGE", "MAXIMUM"]
 
@@ -46,6 +46,7 @@ class TelemetrySource(Protocol):
         end: datetime,
         statistic: Statistic = "AVERAGE",
         split_by_dimension: bool = False,
+        period_minutes: int = 1,
     ) -> list[MetricPoint]: ...
 
     async def query_logs(
@@ -86,7 +87,7 @@ class PostgresTelemetrySource:
                 rows = await cur.fetchall()
         return [MetricInfo(**row) for row in rows]        
 
-    #Answers what this metric look like, minute by minute, in this time 
+    #Answers what this metric look like,per bucket, in this time 
     #window?
     async def get_metric(
         self,
@@ -96,26 +97,28 @@ class PostgresTelemetrySource:
         end: datetime,
         statistic: Statistic = "AVERAGE",
         split_by_dimension: bool = False,
+        period_minutes: int = 1,
     ) -> list[MetricPoint]:
         #Pick the MAth 
         fn = {"AVERAGE": "avg", "MAXIMUM": "max"}[statistic]
         #Pick the grouping
         if split_by_dimension:
-            dim_select, group_by = "dimension", "ts, dimension"
+            dim_select, group_by = "dimension", "1, 3"
         else:
-            dim_select, group_by = "NULL", "ts"
+            dim_select, group_by = "NULL", "1"
 
         async with self.pool.connection() as conn:
             async with conn.cursor(row_factory=dict_row) as cur:
                 await cur.execute(
                     f"""
-                    SELECT ts, {fn}(value) AS value, {dim_select} AS dimension
-                    FROM metrics
-                    WHERE scenario_id = %s AND name = %s AND ts BETWEEN %s AND %s
-                    GROUP BY {group_by}
-                    ORDER BY ts, dimension
+                        SELECT date_bin(make_interval(mins => %s), ts, %s) AS ts, {fn}(value) AS value, {dim_select} AS dimension
+                        FROM metrics
+                        WHERE scenario_id = %s AND name = %s 
+                        AND ts BETWEEN %s AND %s
+                        GROUP BY {group_by}
+                        ORDER BY ts, dimension
                     """,
-                    (scenario_id, name, start, end),
+                    (period_minutes, start, scenario_id, name, start, end),
                 )
                 rows = await cur.fetchall()
         return [MetricPoint(**row) for row in rows]

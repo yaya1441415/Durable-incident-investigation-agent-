@@ -28,8 +28,8 @@ class FakeSource:
         ]
         return all_lines[:limit]
 
-    async def get_metric(self, scenario_id, name, start, end, statistic, split_by_dimension):
-        self.calls.append(("get_metric", scenario_id, name, statistic, split_by_dimension))
+    async def get_metric(self, scenario_id, name, start, end, statistic, split_by_dimension, period_minutes):
+        self.calls.append(("get_metric", scenario_id, name, statistic, split_by_dimension, period_minutes))
         T0 = datetime(2026, 3, 10, 14, 0, tzinfo=timezone.utc)
         return [
             MetricPoint(ts=T0, value=200.0),

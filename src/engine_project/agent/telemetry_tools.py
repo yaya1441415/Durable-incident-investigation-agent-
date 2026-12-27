@@ -22,6 +22,12 @@ class GetMetricArgs(BaseModel):
     end: datetime
     statistic: Statistic = "AVERAGE"
     split_by_dimension: bool = False
+    period_minutes: int = Field(
+        default=1, ge=1, le=1440,
+        description="Minutes per data point. Points in each period are combined using "
+            "statistic. Use a large value (15 or 60) to scan a long window, "
+            "then 1 to zoom into a short one.",
+    )
 
 class QueryLogsArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -92,7 +98,8 @@ class GetMetricTool:
             args.start,
             args.end,
             args.statistic,
-            args.split_by_dimension
+            args.split_by_dimension,
+            args.period_minutes,
         )
         output = json.dumps([m.model_dump(mode="json") for m in metrics])
         return ToolResult(ok=True, output=output)
