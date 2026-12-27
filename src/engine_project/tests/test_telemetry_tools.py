@@ -280,5 +280,3 @@ def test_duplicate_tool_names_raise():
             ListMetricsTool("some-scenario", FakeSource()),
         ])
 
-
-
