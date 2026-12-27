@@ -108,7 +108,6 @@ def test_get_metric_period_buckets(db_url):
         
     asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
 
-#
 def test_get_metric_period_maximum_keeps_spike(db_url):
     async def main():
         async with AsyncConnectionPool(db_url, open=False) as pool:
@@ -137,8 +136,6 @@ def test_get_metric_period_maximum_keeps_spike(db_url):
             # the other shards stay normal in every bucket
             for p in healthy:
                 assert p.value < 300
-
-
 
 def test_query_logs(db_url):
     async def main():

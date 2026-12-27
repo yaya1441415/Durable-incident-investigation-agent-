@@ -9,8 +9,9 @@ import pytest
 
 # 1. The pretend data source. It only knows ONE resource: "orders-consumer".
 class FakeSource:
-    def __init__(self):
+    def __init__(self, metric_points=2):
         self.calls = []   # every call the tools make, so tests can check what was passed
+        self.metric_points = metric_points
 
     async def describe_resource(self, scenario_id, resource_id):
         if resource_id == "orders-consumer":
@@ -32,8 +33,8 @@ class FakeSource:
         self.calls.append(("get_metric", scenario_id, name, statistic, split_by_dimension, period_minutes))
         T0 = datetime(2026, 3, 10, 14, 0, tzinfo=timezone.utc)
         return [
-            MetricPoint(ts=T0, value=200.0),
-            MetricPoint(ts=T0, value=210.0)
+            MetricPoint(ts=T0, value=200.0 + i *10)
+            for i in range(self.metric_points)
         ]
 
     async def list_metrics(self, scenario_id):
@@ -279,4 +280,38 @@ def test_duplicate_tool_names_raise():
             ListMetricsTool("some-scenario", FakeSource()),
             ListMetricsTool("some-scenario", FakeSource()),
         ])
+
+def test_get_metric_too_many_points():
+    tool = GetMetricTool("some-scenario", FakeSource(metric_points=301))
+    registry = ToolRegistry([tool]) #find the tool
+    
+    call = ToolCall(
+        provider_id = "call_3",
+        tool_name = "get_metric",
+        argument='{"name": "IteratorAge", "start": "2026-03-10T14:00:00Z", "end": "2026-03-10T15:00:00Z"}'
+    )
+
+    result = asyncio.run(registry.run(call))
+    assert result.ok is False
+    assert result.error_type == "PERMANENT"
+    assert "period_minutes" in result.error_message
+
+
+def test_get_metric_rejects_zero_period():
+    source = FakeSource()
+    tool = GetMetricTool("some-scenario", source)
+    registry = ToolRegistry([tool]) #find the tool
+    
+    call = ToolCall(
+        provider_id = "call_3",
+        tool_name = "get_metric",
+        argument='{"name": "IteratorAge", "start": "2026-03-10T14:00:00Z", "end": "2026-03-10T15:00:00Z","period_minutes": 0}'
+    )
+
+
+    result = asyncio.run(registry.run(call))
+    assert result.ok is False
+    assert result.error_type == "PERMANENT"
+    assert "period_minutes" in result.error_message
+    assert source.calls == []
 
