@@ -187,3 +187,28 @@ async def add_usage(conn, run_id, tokens):
     except psycopg.Error as exc:
         logger.error("Failed to update usage on agent_runs %s: %s", run_id, exc)
         raise
+
+async def claim_run(conn:AsyncConnection, worker_id:str) -> UUID |None:
+    query = """
+        UPDATE agent_runs SET 
+            status =  'RUNNING',
+            worker_id = %s,
+            updated_at = now()
+        where id = (
+            SELECT id FROM agent_runs where 
+            status = 'PENDING' ORDER BY created_at LIMIT 1
+            FOR UPDATE SKIP LOCKED 
+        )
+        RETURNING id
+    """ 
+    try:
+        cur = await conn.execute(query, (worker_id,))
+        row = await cur.fetchone()
+
+    except psycopg.Error as exc:
+        logger.error("Failed to claim a run for worker %s: %s", worker_id, exc)
+        raise
+
+    if row is None:
+        return None   # nothing was waiting
+    return row[0]
