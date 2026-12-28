@@ -1,0 +1,1 @@
+#& "$env:USERPROFILE\.local\bin\uv.exe"
