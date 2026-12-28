@@ -30,10 +30,10 @@ incident with a real model and reports the root cause.
   - [x] Tests: happy path, bad calls, `max_steps` reached, text-only reply, model error
 - [x] **Size limit for `get_metric`**: `period_minutes` buckets (`date_bin`) and a 300-point limit
 - [ ] **Real model adapter**: same `complete(messages, tools)` as `StubLlm`; API key in `config.py`
-- [ ] **Worker** (simple version): claim a `PENDING` run (`FOR UPDATE SKIP LOCKED`),
+- [x] **Worker** (simple version): claim a `PENDING` run (`FOR UPDATE SKIP LOCKED`),
       mark it `RUNNING`, build the registry for its `scenario_id`, call `run_agent`
 - [ ] **End-to-end check**: run all 3 incidents and compare each diagnosis with `root_cause`
-- [ ] **System prompt**: replace the one-line placeholder in `agent/prompts.py`
+- [x] **System prompt**: replace the one-line placeholder in `agent/prompts.py`
 - [x] Update `step_count` and `total_tokens` on `agent_runs` (`add_usage`, after each model call)
 - [x] `AgentRunRecord`: add `max_steps` and the other columns `fetch_run` returns
 - [ ] README

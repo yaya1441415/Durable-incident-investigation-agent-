@@ -49,7 +49,7 @@ class SubmitDiagnosisArgs(BaseModel):
     evidence: list[str] = Field(description="The specific facts you found that prove it, "
                                             "e.g. a metric value, a log line, a config setting")
     affected_resource: str | None = Field(default=None,
-                                           description="ID of teh resource at fault, if any")
+                                           description="ID of the resource at fault, if any")
 
 class ListMetricsTool:
     name = "list_metrics"
