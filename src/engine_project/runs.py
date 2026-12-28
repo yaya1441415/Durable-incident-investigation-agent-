@@ -17,6 +17,11 @@ class AgentRunRecord(TypedDict):
     system_prompt: str
     context: dict
     max_steps: int
+    status: str
+    step_count: int 
+    total_tokens: int 
+    result: str | None
+    failure_reason: str | None
 
 # Database insertion with Error Handling.
 async def insert_run(
@@ -47,7 +52,8 @@ async def fetch_run(
     run_id: UUID,
 ) -> AgentRunRecord | None:
     query = """
-        SELECT id, task, system_prompt, context, max_steps 
+        SELECT 
+        id, task, system_prompt, context, max_steps, step_count, status, total_tokens, result, failure_reason  
         FROM agent_runs
         WHERE id = %s
     """
@@ -162,3 +168,22 @@ async def finish_run(
     if cur.rowcount == 0:
         raise ValueError(f"No unfinished run with id {run_id}")
 
+async def add_usage(conn, run_id, tokens):
+    query = """
+        UPDATE agent_runs
+        SET step_count = step_count + 1,
+            total_tokens = total_tokens + %s,
+            updated_at = now()
+        WHERE id = %s
+    """
+
+    try:
+        cur = await conn.execute(
+            query,
+            (tokens, run_id)
+        )
+        if cur.rowcount == 0:
+            raise ValueError(f"No run with id {run_id}")
+    except psycopg.Error as exc:
+        logger.error("Failed to update usage on agent_runs %s: %s", run_id, exc)
+        raise

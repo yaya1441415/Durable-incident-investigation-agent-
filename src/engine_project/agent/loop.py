@@ -1,5 +1,5 @@
 import time, json
-from engine_project.runs import fetch_run, insert_step, complete_step, fail_step, finish_run
+from engine_project.runs import fetch_run, insert_step, complete_step, fail_step, finish_run, add_usage
 from engine_project.agent.models import Message, Role, StepType, RunStatus
 from engine_project.agent.tools import ToolRegistry
 
@@ -39,8 +39,9 @@ async def run_agent(conn, run_id, llm, registry) -> None:
                     "tool_calls": [c.model_dump() for c in resp.tool_calls]
                 }
 
-        step_id = await complete_step(conn, step_id, output,prompt_tokens, completion_tokens ,latency_ms=latency_ms)
+        await complete_step(conn, step_id, output,prompt_tokens, completion_tokens ,latency_ms=latency_ms)
         messages.append(Message(role=Role.ASSISTANT, text=resp.content, tool_calls=resp.tool_calls))
+        await add_usage(conn, run_id, resp.prompt_tokens + resp.completion_tokens)
 
         if len(resp.tool_calls) == 0:
             messages.append(Message(role=Role.USER, text="Call submit_diagnosis when you have found the root cause."))

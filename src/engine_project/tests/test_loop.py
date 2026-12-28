@@ -8,7 +8,6 @@ from engine_project.agent.telemetry_tools import build_registry
 from engine_project.agent.loop import run_agent
 from engine_project.tests.test_telemetry_tools import FakeSource
 
-
 def test_happy_path(db_url):
     llm = StubLlm([
         LlmResponse(
@@ -89,6 +88,10 @@ def test_happy_path(db_url):
     assert diagnosis["root_cause"] == "A malformed record blocks shardId-002."
     assert diagnosis["evidence"] == ["IteratorAge on shardId-002 climbs from 14:15"]
 
+    # usage: 2 model calls, (100 + 10) + (200 + 30) = 340 tokens
+    assert run["step_count"] == 2
+    assert run["total_tokens"] == 340
+
     assert llm.calls == 2
  
 def run_and_read(db_url, llm, max_steps=None):
@@ -142,6 +145,12 @@ def test_never_finishes(db_url):
     assert run["status"] == "FAILED"
     assert run["failure_reason"] == "max_steps reached"
     assert run["result"] is None
+
+    # usage: the counter stops at max_steps, 3 x (100 + 10) = 330 tokens
+    assert run["step_count"] == 3
+    assert run["step_count"] == run["max_steps"]
+    assert run["total_tokens"] == 330
+
     assert llm.calls == 3
 
 # a plain-text reply doesn't end the run,
@@ -176,8 +185,13 @@ def test_text_only_reply_gets_nudged(db_url):
 
     assert run["status"] == "COMPLETED"
     assert json.loads(run["result"])["root_cause"] == "A malformed record blocks shardId-002."
-    assert llm.calls == 2
 
+    # usage: the text-only reply still cost tokens, so it counts
+    # (100 + 10) + (200 + 30) = 340
+    assert run["step_count"] == 2
+    assert run["total_tokens"] == 340
+
+    assert llm.calls == 2
 
 def test_bad_calls_are_reported_back(db_url):
     llm = StubLlm([
@@ -225,9 +239,13 @@ def test_bad_calls_are_reported_back(db_url):
 
     assert run["status"] == "COMPLETED"
     assert json.loads(run["result"])["root_cause"] == "A malformed record blocks shardId-002."
+
+    # usage: bad tool calls don't change the count, only model calls do
+    # (100 + 10) + (200 + 20) + (300 + 30) = 660
+    assert run["step_count"] == 3
+    assert run["total_tokens"] == 660
+
     assert llm.calls == 3
-
-
 
 # a fake model whose call always crashes, 
 # like a timeout or a network error
@@ -251,13 +269,9 @@ def test_llm_error_fails_the_run(db_url):
     assert "LLM call failed" in run["failure_reason"]
     assert run["result"] is None
 
-
-
-
-
-
-
-
+    # usage: the only call failed and returned no tokens, so nothing is counted
+    assert run["step_count"] == 0
+    assert run["total_tokens"] == 0
 
 
 
