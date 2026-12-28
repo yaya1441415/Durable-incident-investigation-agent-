@@ -34,8 +34,8 @@ incident with a real model and reports the root cause.
       mark it `RUNNING`, build the registry for its `scenario_id`, call `run_agent`
 - [ ] **End-to-end check**: run all 3 incidents and compare each diagnosis with `root_cause`
 - [ ] **System prompt**: replace the one-line placeholder in `agent/prompts.py`
-- [ ] Update `step_count` and `total_tokens` on `agent_runs`
-- [ ] `AgentRunRecord`: add `max_steps` and the other columns `fetch_run` returns
+- [x] Update `step_count` and `total_tokens` on `agent_runs` (`add_usage`, after each model call)
+- [x] `AgentRunRecord`: add `max_steps` and the other columns `fetch_run` returns
 - [ ] README
 
 ## Phase 2: hardening
