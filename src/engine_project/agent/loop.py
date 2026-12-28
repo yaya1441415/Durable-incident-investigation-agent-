@@ -25,7 +25,7 @@ async def run_agent(conn, run_id, llm, registry) -> None:
         except Exception as exc:
             # The model call itself broke (network, rate limit, bad reply).
             # Close the step and the run, so neither is left hanging.
-            error = f"{type(exc).__name__}: {exc}"
+            error = f"{type(exc).__name__}: {getattr(exc, 'body', None) or exc}"
             await fail_step(conn, step_id, "TRANSIENT", error)
             await finish_run(conn, run["id"], RunStatus.FAILED,
                              failure_reason=f"LLM call failed: {error}")

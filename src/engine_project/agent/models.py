@@ -5,6 +5,7 @@ class ToolCall(BaseModel):
     provider_id: str
     tool_name: str
     argument: str
+    extra: dict | None = None      
 
 class Role(str, Enum):
     SYSTEM = "system"

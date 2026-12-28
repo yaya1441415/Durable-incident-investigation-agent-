@@ -8,3 +8,4 @@ class Setting(BaseSettings):
     database_url: str
 
 settings = Setting()
+

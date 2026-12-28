@@ -9,32 +9,37 @@ class OpenAiCompatLlm:
         self.model = model
 
 
-    def _to_openai_message(self, m:Message) -> dict:
+    def _to_openai_message(self, m: Message) -> dict:
+        # Case 3: a tool result, linked to the call it answers
         if m.role == Role.TOOL:
             return {
                 "role": "tool",
                 "tool_call_id": m.tool_call_id,
-                "content": m.text
+                "content": m.text,
             }
+
+        # Case 2: the model's reply that asked for tools
         if m.role == Role.ASSISTANT and m.tool_calls:
+            calls = []
+            for tc in m.tool_calls:
+                call = {
+                    "id": tc.provider_id,
+                    "type": "function",
+                    "function": {
+                        "name": tc.tool_name,
+                        "arguments": tc.argument,
+                    },
+                }
+                if tc.extra:                         # Gemini's thought signature
+                    call["extra_content"] = tc.extra
+                calls.append(call)
+
             return {
                 "role": "assistant",
                 "content": m.text,
-                "tool_calls": [
-                    {
-                        "id": tc.provider_id,
-                        "type": "function",
-                        "function": {
-                            "name": tc.tool_name,
-                            "arguments": tc.argument,   
-                        },
-                    }
-                    for tc in m.tool_calls
-                ],
+                "tool_calls": calls,
             }
-       
         return {"role": m.role.value, "content": m.text}
-
 
     async def complete(self, messages, tools) ->LlmResponse:
         #convert each Message to a dict 
@@ -50,12 +55,13 @@ class OpenAiCompatLlm:
                 provider_id=tc.id,
                 tool_name=tc.function.name,
                 argument=tc.function.arguments,
+                extra=getattr(tc, "extra_content", None),
             )
             for tc in (msg.tool_calls or [])
         ]
         content = msg.content
         usage = resp.usage
-        prompt_tokens = usage.prompt_token if usage else 0
+        prompt_tokens = usage.prompt_tokens if usage else 0
         completion_tokens = usage.completion_tokens if usage else 0
 
 

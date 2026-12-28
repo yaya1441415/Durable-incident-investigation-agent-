@@ -8,6 +8,7 @@ from engine_project.agent.loop import run_agent
 from engine_project.agent.models import ToolCall
 from psycopg_pool import AsyncConnectionPool
 from engine_project.config import settings
+from engine_project.agent.OpenAiCompatLlm import OpenAiCompatLlm
 from psycopg import AsyncConnection
 
 
@@ -39,13 +40,11 @@ async def process(conn, llm, source, worker_id) -> bool:
     return True     
 
 def make_llm():
-    # TEMPORARY until the Ollama adapter exists: a fake model that submits
-    # a diagnosis straight away, so you can watch runs go through the worker.
-    reply = LlmResponse(content=None, tool_calls=[ToolCall(
-        provider_id="stub", tool_name="submit_diagnosis",
-        argument='{"root_cause": "stub diagnosis", "evidence": ["none: stub model"]}',
-    )], prompt_tokens=0, completion_tokens=0)
-    return StubLlm([reply] * 1000)
+    return OpenAiCompatLlm(
+        base_url=settings.llm_base_url,
+        api_key=settings.llm_api_key,
+        model=settings.llm_model,
+    )
 
 async def run_worker(llm) -> None:
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
