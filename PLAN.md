@@ -29,7 +29,7 @@ incident with a real model and reports the root cause.
   - [x] If the model call raises, fail the step and the run
   - [x] Tests: happy path, bad calls, `max_steps` reached, text-only reply, model error
 - [x] **Size limit for `get_metric`**: `period_minutes` buckets (`date_bin`) and a 300-point limit
-- [ ] **Real model adapter**: same `complete(messages, tools)` as `StubLlm`; API key in `config.py`
+- [x] **Real model adapter**: same `complete(messages, tools)` as `StubLlm`; API key in `config.py`
 - [x] **Worker** (simple version): claim a `PENDING` run (`FOR UPDATE SKIP LOCKED`),
       mark it `RUNNING`, build the registry for its `scenario_id`, call `run_agent`
 - [ ] **End-to-end check**: run all 3 incidents and compare each diagnosis with `root_cause`

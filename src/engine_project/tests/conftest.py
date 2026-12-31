@@ -1,4 +1,9 @@
 import sys, os, asyncio, pytest
+os.environ.setdefault("DATABASE_URL", "postgresql://placeholder")
+os.environ.setdefault("LLM_BASE_URL", "http://placeholder")
+os.environ.setdefault("LLM_API_KEY", "placeholder")
+os.environ.setdefault("LLM_MODEL", "placeholder")
+
 from typing import Generator
 from fastapi.testclient import TestClient
 from testcontainers.community.postgres import PostgresContainer
@@ -20,10 +25,19 @@ def db_url():
         yield url
 
 
-@pytest.fixture
+# Session scope: the app's pool (db.py) is created once at import and can't be
+# reopened after the lifespan closes it, so every test shares one TestClient.
+@pytest.fixture(scope="session")
 def client(db_url: str) -> Generator[TestClient, None, None]:
-    os.environ["DATABASE_URL"] = db_url
+    # settings may already be loaded from .env (test_worker imports the worker,
+    # which imports config), so setting the env var is too late. Overwrite the
+    # loaded value instead, before db.py builds the pool from it.
+    from engine_project.config import settings
+    settings.database_url = db_url
     from engine_project.main import app
+    from engine_project import db
+    # Fail loudly instead of silently testing against the dev database.
+    assert db.pool.conninfo == db_url, "app pool was built before the test DB URL was set"
     with TestClient(app) as c:
         yield c
         

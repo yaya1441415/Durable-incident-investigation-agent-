@@ -5,7 +5,7 @@ from engine_project.agent.models import Message, Role, ToolCall
 
 class OpenAiCompatLlm:
     def __init__(self, base_url, api_key, model):
-        self.client = AsyncOpenAI(base_url=base_url, api_key=api_key)
+        self.client = AsyncOpenAI(base_url=base_url, api_key=api_key,timeout=1800, max_retries=0)
         self.model = model
 
 
