@@ -5,7 +5,7 @@ from psycopg import AsyncConnection
 from uuid import UUID
 from engine_project.agent.prompts import system_prompt
 from engine_project.agent.models import CreateRunRequest
-from engine_project.runs import insert_run, fetch_run
+from engine_project.runs import insert_run, fetch_run, fetch_scenario_window
 import logging
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -14,7 +14,14 @@ logger = logging.getLogger(__name__)
 
 @router.post("", status_code=201)
 async def create_run(req: CreateRunRequest, conn: AsyncConnection = Depends(get_conn, scope="function")):
-    task = req.task
+    # Before the try: otherwise the except below turns this 404 into a 500.
+    window = await fetch_scenario_window(conn, req.scenario_id)
+    if window is None:
+        raise HTTPException(status_code=404, detail="Unknown scenario")
+    start, end = window
+
+    # The model needs the window to choose start/end for its tool calls.
+    task = f"{req.task}\nIncident window: {start.isoformat()} to {end.isoformat()}"
     context = {"scenario_id": req.scenario_id}
     try:
         run_id = await insert_run(conn, task, system_prompt, context)    

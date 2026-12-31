@@ -66,6 +66,17 @@ async def fetch_run(
         logger.error("Failed to fetch agent_run %s: %s", run_id, exc) 
         raise
 
+# Only the time window: the scenarios table also holds root_cause,
+# which must never reach the model.
+async def fetch_scenario_window(conn: AsyncConnection, scenario_id: str) -> tuple | None:
+    query = "SELECT window_start, window_end FROM scenarios WHERE id = %s"
+    try:
+        cur = await conn.execute(query, (scenario_id,))
+        return await cur.fetchone()   # (window_start, window_end) or None
+    except psycopg.Error as exc:
+        logger.error("Failed to fetch window for scenario %s: %s", scenario_id, exc)
+        raise
+
 async def insert_step(conn, run_id, seq, step_type, input: dict) -> UUID:
     # new run_steps row, status STARTED
     step_id = uuid4()
