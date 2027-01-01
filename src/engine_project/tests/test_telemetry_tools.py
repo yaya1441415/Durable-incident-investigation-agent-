@@ -18,10 +18,10 @@ class FakeSource:
             return Resource(resource_id="orders-consumer", kind="lambda", config={"retries": 3})
         return None
 
-    async def query_logs(self, scenario_id, start, end, filter, limit):
+    async def query_logs(self, scenario_id, start, end, filter, level, limit):
         
         T0 = datetime(2026, 3, 10, 14, 0, tzinfo=timezone.utc)
-        self.calls.append(("query_logs", scenario_id, filter, limit))
+        self.calls.append(("query_logs", scenario_id, filter, level, limit))
         all_lines = [
             LogLine(ts=T0, source="orders-consumer", level="ERROR",
                     message=f"Failed to parse record {i}", fields={"shardId": "shard-b"})
@@ -131,6 +131,7 @@ def test_query_logs_truncated_when_limit_reached():
     data = json.loads(result.output)
     assert len(data["lines"]) == 5
     assert data["truncated"] is True
+    assert "oldest first" in data["note"]
 
 def test_query_logs_not_truncated_below_limit():
     tool = QueryLogsTool("some-scenario", FakeSource())
@@ -148,6 +149,7 @@ def test_query_logs_not_truncated_below_limit():
     data = json.loads(result.output)
     assert len(data["lines"]) == 5
     assert data["truncated"] is False
+    assert "note" not in data
 
 def test_get_metric_returns_points():
     tool = GetMetricTool("some-scenario", FakeSource())
@@ -315,3 +317,35 @@ def test_get_metric_rejects_zero_period():
     assert "period_minutes" in result.error_message
     assert source.calls == []
 
+
+def test_query_logs_passes_level_to_source():
+    source = FakeSource()
+    registry = ToolRegistry([QueryLogsTool("some-scenario", source)])
+
+    call = ToolCall(
+        provider_id="call_4",
+        tool_name="query_logs",
+        argument=
+        '{"start": "2026-03-10T14:00:00Z", "end": "2026-03-10T15:00:00Z", "level": "ERROR"}',
+    )
+
+    result = asyncio.run(registry.run(call))
+
+    assert result.ok is True
+    assert source.calls == [("query_logs", "some-scenario", None, "ERROR", 30)]
+
+def test_query_logs_rejects_unknown_level():
+    registry = ToolRegistry([QueryLogsTool("some-scenario", FakeSource())])
+
+    call = ToolCall(
+        provider_id="call_5",
+        tool_name="query_logs",
+        argument=
+        '{"start": "2026-03-10T14:00:00Z", "end": "2026-03-10T15:00:00Z", "level": "CRITICAL"}',
+    )
+
+    result = asyncio.run(registry.run(call))
+
+    assert result.ok is False
+    assert result.error_type == "PERMANENT"
+    assert "level" in result.error_message

@@ -55,6 +55,7 @@ class TelemetrySource(Protocol):
         start: datetime,
         end: datetime,
         filter: str | None = None,
+        level: str | None = None,
         limit: int = 100,
     ) -> list[LogLine]: ...
 
@@ -131,6 +132,7 @@ class PostgresTelemetrySource:
         start: datetime,
         end: datetime,
         filter: str | None = None,
+        level: str | None = None,
         limit: int = 100,
     ) -> list[LogLine]:
         async with self.pool.connection() as conn:
@@ -147,6 +149,7 @@ class PostgresTelemetrySource:
                         OR source       ILIKE '%%' || %(filter)s || '%%'
                         OR fields::text ILIKE '%%' || %(filter)s || '%%'
                         )
+                    AND (%(level)s::text IS NULL OR level = %(level)s)
                 ORDER BY ts
                 LIMIT %(limit)s
                 """,
@@ -154,6 +157,7 @@ class PostgresTelemetrySource:
                     "start": start,
                     "end": end,
                     "filter": filter,
+                    "level": level,
                     "limit": limit,
                 },
                 )

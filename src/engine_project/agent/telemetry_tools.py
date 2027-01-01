@@ -1,5 +1,6 @@
 import json
 from datetime import datetime
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from engine_project.agent.telemetry import TelemetrySource, Statistic
 from engine_project.agent.tools import ToolResult, ToolRegistry
@@ -38,8 +39,12 @@ class QueryLogsArgs(BaseModel):
         description="Only return lines containing this text (case-insensitive). "
                     "Matches the message, the source, or the structured fields.",
     )
+    level: Literal["INFO","ERROR", "WARN"] | None = Field(
+        default=None,
+        description="Only return lines of this level. Use ERROR to skip routine INFO lines."
+    )
     limit: int = Field(
-        default=100, ge=1, le=200,
+        default= 30, ge=1, le=200,
         description="Maximum number of lines to return (1-200)",
     )
 
@@ -123,9 +128,11 @@ class QueryLogsTool:
         "Each line has a timestamp, the source that wrote it, a level (such as INFO "
         "or ERROR), a message, and structured fields. "
         "Use it after metrics show when and where something went wrong, to find out why. "
-        "Use contains to narrow the search, for example to 'error' or an ID you saw "
-        "elsewhere. If the result says it was truncated, narrow the window or the "
-        "filter instead of raising the limit."
+        "Set level to ERROR to skip routine INFO lines. "
+        "Use contains to narrow the search to an ID you saw elsewhere, "
+        "such as a shard or a resource name. "
+        "Returns at most 30 lines by default. If the result says it was truncated, "
+        "narrow the window, set level, or change contains instead of raising the limit."
     )
     parameters = QueryLogsArgs
     retry_safe = True
@@ -140,13 +147,22 @@ class QueryLogsTool:
             args.start,
             args.end,
             filter=args.contains,
+            level=args.level,
             limit=args.limit,
         )
-        output = json.dumps({
+        truncated = len(lines) == args.limit  # there may be more logs
+        result = {
             "lines": [line.model_dump(mode="json") for line in lines],
-            "truncated": len(lines) == args.limit, #there may be more logs.
-        })
-        return ToolResult(ok=True, output=output)
+            "truncated": truncated,
+        }
+        if truncated:
+            # Tell the model what it is missing and what to do next:
+            # the lines are oldest first, so the later part of the window is cut off.
+            result["note"] = (
+                f"Showing the first {args.limit} lines, oldest first. There may be "
+                "more later in the window. Narrow the window, set level, or use contains."
+            )
+        return ToolResult(ok=True, output=json.dumps(result))
 
 class DescribeResourceTool:
     name = "describe_resource"

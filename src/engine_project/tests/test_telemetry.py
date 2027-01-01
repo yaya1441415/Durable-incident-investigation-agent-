@@ -159,6 +159,26 @@ def test_query_logs(db_url):
     
     asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
 
+def test_query_logs_level_filter(db_url):
+    # The query from the first end-to-end run, with level set: the whole
+    # incident window on the stuck shard, but only ERROR lines.
+    async def main():
+        async with AsyncConnectionPool(db_url, open=False) as pool:
+            start = datetime(2026, 3, 10, 13, 0, tzinfo=timezone.utc)
+            end = datetime(2026, 3, 10, 16, 0, tzinfo=timezone.utc)
+            source = PostgresTelemetrySource(pool)
+
+            lines = await source.query_logs(
+                "kinesis-poison-record", start, end,
+                filter="shardId-002", level="ERROR",
+            )
+
+        assert len(lines) > 0
+        for line in lines:
+            assert line.level == "ERROR"
+
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
+
 def test_query_logs_limit_and_window(db_url):
     async def main():
         async with AsyncConnectionPool(db_url, open=False) as pool:
